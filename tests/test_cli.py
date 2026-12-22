@@ -36,13 +36,8 @@ def rethinker(request):
 
 
 def console_scripts():
-    # We do a dict comprehension here because the select filters aren't
-    # available until Python 3.10's importlib.
-    return {
-        ep.name: ep
-        for ep in importlib.metadata.distribution("brozzler").entry_points
-        if ep.group == "console_scripts"
-    }
+    entry_points = importlib.metadata.distribution("brozzler").entry_points
+    return {ep.name: ep for ep in entry_points.select(group="console_scripts")}
 
 
 def cli_commands():
