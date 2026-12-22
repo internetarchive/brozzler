@@ -17,7 +17,7 @@ requires-python = ">=3.11"
 classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.11",
     "Operating System :: OS Independent",
     "Environment :: Console",
     "Topic :: Internet :: WWW/HTTP",
