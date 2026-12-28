@@ -28,10 +28,10 @@ function getRandomInt(min, max) {
 }
 
 Object.defineProperty(navigator, 'deviceMemory', {
-    get: () => getRandomInt(4, 32)
+    value: getRandomInt(4, 32)
 });
 Object.defineProperty(navigator, 'hardwareConcurrency', {
-    get: () => getRandomInt(4, 32)
+    value: getRandomInt(4, 32)
 });
 
 // Brozzler runs chrome with --disable-notifications which disables `window.Notification`.
