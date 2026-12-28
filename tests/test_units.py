@@ -22,13 +22,13 @@ import http.server
 import json
 import os
 import socket
-import tempfile
 import threading
 import time
 import uuid
 from unittest import mock
 
 import pytest
+import requests
 import yaml
 
 import brozzler
@@ -260,23 +260,24 @@ blocks:
     )
 
 
-# Some changes to the brozzler ydl interface not represented in this test
-# https://github.com/internetarchive/brozzler/issues/330
-@pytest.mark.xfail
 def test_ydl_proxy_down():
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     for not_listening_proxy in ("127.0.0.1:4", "127.0.0.1:%s" % sock.getsockname()[1]):
-        worker = brozzler.BrozzlerWorker(frontier=None, proxy=not_listening_proxy)
+        worker = brozzler.BrozzlerWorker(frontier=None)
         site = brozzler.Site(
-            None, {"id": str(uuid.uuid4()), "seed": "http://example.com/"}
+            None, {"id": str(uuid.uuid4()), "seed": "https://www.youtube.com/"}
         )
-        page = brozzler.Page(None, {"url": "http://example.com/"})
+        page = brozzler.Page(
+            None, {"url": "https://www.youtube.com/watch?v=dUIn5OAPS5s"}
+        )
 
-        # youtube-dl fetch
-        with tempfile.TemporaryDirectory(prefix="brzl-ydl-"):
-            with pytest.raises(brozzler.ProxyError):
-                brozzler.ydl.do_youtube_dl(worker, site, page)
+        with mock.patch("brozzler.ydl.time.sleep"):
+            with pytest.raises(brozzler.VideoExtractorError) as excinfo:
+                brozzler.ydl.do_youtube_dl(
+                    worker, site, page, ["http://" + not_listening_proxy]
+                )
+        assert "Unable to connect to proxy" in str(excinfo.value.__context__)
 
 
 def test_proxy_down():
@@ -485,39 +486,19 @@ def test_thread_raise_second_with_block():
     assert isinstance(thread_caught_exception, Exception2)
 
 
-# brozzler.ydl.YoutubeDLSpy is missing
-# https://github.com/internetarchive/brozzler/issues/330
-@pytest.mark.xfail
-def test_needs_browsing():
-    # only one test case here right now, which exposed a bug
-
-    class ConvenientHeaders(http.client.HTTPMessage):
-        def __init__(self, headers):
-            http.client.HTTPMessage.__init__(self)
-            for k, v in headers.items():
-                self.add_header(k, v)
-
-    page = brozzler.Page(None, {"url": "http://example.com/a"})
-
-    spy = brozzler.ydl.YoutubeDLSpy()
-    spy.fetches.append(
-        {
-            "url": "http://example.com/a",
-            "method": "HEAD",
-            "response_code": 301,
-            "response_headers": ConvenientHeaders({"Location": "/b"}),
-        }
-    )
-    spy.fetches.append(
-        {
-            "url": "http://example.com/b",
-            "method": "GET",
-            "response_code": 200,
-            "response_headers": ConvenientHeaders({"Content-Type": "application/pdf"}),
-        }
-    )
-
-    assert not brozzler.worker.BrozzlerWorker._needs_browsing(None, page, spy.fetches)
+@pytest.mark.parametrize(
+    "headers,expected",
+    [
+        ({"Content-Type": "text/html; charset=utf-8"}, True),
+        ({"Content-Type": "application/xhtml+xml"}, True),
+        ({"Content-Type": "application/pdf"}, False),
+        ({}, True),
+    ],
+)
+def test_needs_browsing(headers, expected):
+    worker = brozzler.BrozzlerWorker(frontier=None)
+    page_headers = requests.structures.CaseInsensitiveDict(headers)
+    assert worker._needs_browsing(page_headers) is expected
 
 
 def test_seed_redirect():
