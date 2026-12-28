@@ -122,10 +122,12 @@ def new_job(frontier, job_conf):
     # rethinkdb.errors.ReqlDriverError: Query size (167883036) greater than maximum (134217727) in:
     for batch in (pages[i : i + 500] for i in range(0, len(pages), 500)):
         logger.info("inserting batch of %s pages", len(batch))
-        frontier.rr.table("pages").insert(batch).run()
+        result = frontier.rr.table("pages").insert(batch).run()
+        frontier._vet_result(result, inserted=len(batch))
     for batch in (sites[i : i + 100] for i in range(0, len(sites), 100)):
         logger.info("inserting batch of %s sites", len(batch))
-        frontier.rr.table("sites").insert(batch).run()
+        result = frontier.rr.table("sites").insert(batch).run()
+        frontier._vet_result(result, inserted=len(batch))
     logger.info("job fully started", job_id=job.id)
 
     return job
