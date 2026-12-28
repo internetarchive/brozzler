@@ -639,3 +639,69 @@ def test_limit_failures():
     assert page.failed_attempts == 3
     assert page.brozzle_count == 1
     assert site.status == "FINISHED"
+
+
+@pytest.mark.parametrize("failing_table", ["pages", "sites"])
+def test_new_job_insert_error(failing_table):
+    def table(name, **kwargs):
+        def insert(docs, **kwargs):
+            count = len(docs) if isinstance(docs, list) else 1
+            result = {
+                "deleted": 0,
+                "errors": 0,
+                "inserted": count,
+                "replaced": 0,
+                "skipped": 0,
+                "unchanged": 0,
+            }
+            if name == failing_table:
+                result.update(errors=1, inserted=count - 1, first_error="disk full")
+            return mock.Mock(run=mock.Mock(return_value=result))
+
+        return mock.Mock(insert=insert)
+
+    rr = mock.Mock(servers=[mock.Mock()], dbname="test", table=table)
+    rr.db_list.return_value.run.return_value = ["test"]
+    rr.table_list.return_value.run.return_value = ["sites", "pages", "jobs"]
+    frontier = brozzler.RethinkDbFrontier(rr)
+    job_conf = {
+        "id": "test_new_job_insert_error",
+        "seeds": [{"url": "http://example.com/"}, {"url": "http://example.org/"}],
+    }
+
+    with pytest.raises(brozzler.frontier.UnexpectedDbResult, match="disk full"):
+        brozzler.new_job(frontier, job_conf)
+
+
+def test_scope_and_schedule_outlinks_insert_error():
+    rr = mock.Mock(servers=[mock.Mock()], dbname="test")
+    rr.db_list.return_value.run.return_value = ["test"]
+    rr.table_list.return_value.run.return_value = ["sites", "pages", "jobs"]
+    rr.table.return_value.get_all.return_value.run.return_value = []
+    rr.table.return_value.insert.return_value.run.return_value = {
+        "deleted": 0,
+        "errors": 1,
+        "inserted": 0,
+        "replaced": 0,
+        "skipped": 0,
+        "unchanged": 0,
+        "first_error": "disk full",
+    }
+    frontier = brozzler.RethinkDbFrontier(rr)
+    frontier.logger = mock.Mock()
+    site = brozzler.Site(
+        rr, {"id": "test", "seed": "http://example.com/", "ignore_robots": True}
+    )
+    parent_page = brozzler.Page(
+        rr, {"url": "http://example.com/", "site_id": "test", "hops_from_seed": 0}
+    )
+
+    with mock.patch.object(brozzler.Page, "save") as save:
+        frontier.scope_and_schedule_outlinks(
+            site, parent_page, ["http://example.com/a"]
+        )
+
+    frontier.logger.exception.assert_called_once_with(
+        "problem inserting/replacing batch of %s pages", 1
+    )
+    save.assert_called_once()

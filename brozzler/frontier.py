@@ -502,7 +502,11 @@ class RethinkDbFrontier:
                     'conflict="replace")',
                     batch,
                 )
-                reql.run()
+                result = reql.run()
+                expected = list(range(len(batch) + 1))
+                self._vet_result(
+                    result, inserted=expected, replaced=expected, unchanged=expected
+                )
             except Exception:
                 self.logger.exception(
                     "problem inserting/replacing batch of %s pages",
